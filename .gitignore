@@ -1,0 +1,5 @@
+# Autoguardat de MATLAB
+*.asv
+
+# Dataset
+/large-receipt-image-dataset-SRD/
