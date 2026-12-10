@@ -19,87 +19,58 @@ end
 %end
 
 %% Preprocessament
-for i = 1:length(arxius)
+for i = 8:8
     im = vector{i};
     figure,imshow(im),title('Input image')
 
-    pre=im2gray( im );
-    %figure,imshow(pre, []),title('Imatge en escala de grisos')
+    % Canvi a gris
+    %im = adapthisteq(im2gray(im), 'ClipLimit', 0.02);
+    pre = im2gray(im);
 
-    ee=strel('disk', 5, 0);
-    pre=imclose(pre, ee);
-    ee=strel('disk', 5, 0);
-    pre=imopen(pre,ee);
-    %figure,imshow(pre),title('Eliminem petits forats')
+    % Filtre open per reflexos de llum
+    ee = strel('disk', 5, 0);
+    pre = imclose(pre, ee);
+    pre = imopen(pre, ee);
 
-    %watershed
-    [files, columnes] = size(pre);
-    ee=strel('disk', 1, 0);
-    grad=imsubtract(imdilate(pre,ee), imerode(pre,ee));
+    figure,imshow(pre),title('Input image retocada')
 
-    mr=zeros([files, columnes]);
-    meitat_files = int32(files/2);
-    meitat_columnes = int32(columnes/2);
-    mr(meitat_files, meitat_columnes) = 1; %al centre fem 'forat'
-    %als vertex també
-    mr(1, 1) = 1;
-    mr(1, columnes) = 1;
-    %mr(files, 1) = 1;
-    %mr(files, columnes) = 1;
-    %a les vores també
-    %mr(1, meitat_columnes) = 1;
-    %mr(files, meitat_columnes) = 1;
-    %mr(meitat_files, 1) = 1;
-    %mr(meitat_files, columnes) = 1;
+    % Binaritzat
+    d = 15;
+    finestra = ones([d,d]) / 225;
+    filter=imfilter(pre, finestra);
+    k = 25;
+    res = im2uint8(pre > (filter - k));
+    figure,imshow(res),title('Imatge binaritzada')
 
-    grad=imimposemin(grad, mr);
+    ee = strel('disk', 10);
+    res = imopen(res, ee);
+    figure,imshow(res),title('Imatge binaritzada open')
 
-    ws=watershed(grad);
-    figure,imshow(ws, []),title('Watershed'), colormap colorcube
+    bb = regionprops(res, 'BoundingBox');
 
+    % Vertexos
+    corners=detectHarrisFeatures(res);
+    figure,imshow(res),title('Keypoints'), hold on, plot(corners)
 
-    % Agafem bounding box del ticket
-    propietats = regionprops('table', ws, 'Area', 'BoundingBox');
-    maxima_area = max(propietats.Area(:,1));
+    punts=corners.Location;
+    %x  y
+    minmin= [ min(punts(:,1)) , min(punts(:,2)) ];
+    %x  y
+    maxmax= [ max(punts(:,1)) , max(punts(:,2)) ];
+    
+    % x i y estan invertides
+    punts_obj = [ minmin(1,2) , minmin(1,1); %top_left
+                  minmin(1,2) , maxmax(1,1); %top_right
+                  maxmax(1,2) , minmin(1,1)]; %bot_left
 
-    index = find( propietats.Area == maxima_area);
+    [midax, miday] = size(res);
+    punts_esc = [ 1 , 1;
+                  1 , miday;
+                  midax , 1 ];
 
-    %retorna minX, minY, maxX, maxY que engloba tot el tiquet
-    bbox = propietats.BoundingBox(index, :);
-
-    % Centrem el tiquet
-    [rows, cols] = size(ws);
-
-    % Coordenades Imatge binaritzada
-    x11 = 0; %minX
-    y11 = 0; %minY
-    x12 = 0; %minX
-    y12 = cols; %maxY 
-    x13 = rows; %maxX
-    y13 = cols; %maxY
-
-    % Coordenades Tiquet (Bounding Box), X i Y al revés
-    x21 = bbox(1, 2); %minY, en veritat són les X
-    y21 = bbox(1, 1); %minX
-    x22 = bbox(1, 2); %minY
-    y22 = bbox(1, 3); %maxX
-    x23 = bbox(1, 4);
-    y23 = bbox(1, 3);
-
-    % Equacions
-    syms a0 a1 a2 b0 b1 b2
-    eq1 = x11 == a0*x21 + a1*y21 + a2;
-    eq2 = y11 == b0*x21 + b1*y21 + b2;
-    eq3 = x12 == a0*x22 + a1*y22 + a2;
-    eq4 = y12 == b0*x22 + b1*y22 + b2;
-    eq5 = x13 == a0*x23 + a1*y23 + a2;
-    eq6 = y13 == b0*x23 + b1*y23 + b2;
-
-    [A,B] = equationsToMatrix([eq1, eq2, eq3, eq4, eq5, eq6], [a0, a1, a2, b0, b1, b2]);
-    X = linsolve(A, B);
-
-    T = [double(X(1)), double(X(4)), 0; double(X(2)), double(X(5)), 0; double(X(3)), double(X(6)), 1];
-    tform = affine2d(T);
-    im2Aligned = imwarp(im, tform, "OutputView", imref2d(size(im)));
+    %matriu afí
+    [T, inlierIdx] = estimateGeometricTransform2D( double(punts_obj), double(punts_esc), 'affine');
+    im2Aligned = imwarp(im, T, "OutputView", imref2d(size(im)));
     figure,imshow(im2Aligned), title('Tiquet alineat normal')
+
 end
